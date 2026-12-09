@@ -5,6 +5,8 @@ node_modules/
 dist/
 build/
 .vite/
+# 本机 pnpm 内容寻址 store（store-dir 指向仓库内时）
+.pnpm-store/
 *.local
 
 # ====================

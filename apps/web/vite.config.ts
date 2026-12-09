@@ -1,11 +1,18 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { readFileSync } from "node:fs";
-import { sentryVitePlugin } from "@sentry/vite-plugin";
 import { VitePWA } from "vite-plugin-pwa";
 
+// 版本号同时用于运行时 __APP_VERSION__ 与 source map 诊断包 release。
 const version = JSON.parse(readFileSync("./package.json", "utf-8")).version as string;
 
+// 注意：Sentry source map 上传不在本配置里用 @sentry/vite-plugin 完成。
+// 旧插件挂在主构建 writeBundle，而 vite-plugin-pwa 的 Service Worker 在更晚的
+// closeBundle 才生成 service-worker.js.map，导致“上传成功但接收端缺 Worker 映射”；
+// 且 sourcemap:true 产出的 .map 会被 tar 进 Web release 包。
+// 现在由 package.json 的 build 脚本在 vite build 结束后执行
+// scripts/sourcemap-release.mjs：收集全部映射（含 Worker）→ 上传（Sentry CLI
+// 或本地接收替身）→ 从 dist 删除 .map 并剥除 sourceMappingURL 引用。
 export default defineConfig({
   plugins: [
     react(),
@@ -48,17 +55,7 @@ export default defineConfig({
       },
       devOptions: { enabled: false },
     }),
-    process.env.SENTRY_AUTH_TOKEN
-      ? sentryVitePlugin({
-          authToken: process.env.SENTRY_AUTH_TOKEN,
-          org: process.env.SENTRY_ORG || "",
-          project: process.env.SENTRY_PROJECT_WEB || "",
-          release: { name: version },
-          sourcemaps: { assets: "dist/**" },
-          telemetry: false,
-        })
-      : null,
-  ].filter(Boolean),
+  ],
   server: {
     port: 5173,
     strictPort: true,

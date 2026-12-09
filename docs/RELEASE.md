@@ -97,6 +97,14 @@ base64 -w0 release.keystore
 
 **注册 Sentry：** 访问 https://sentry.io/signup/ 注册，创建 React 类型项目，在项目设置「Client Keys (DSN)」中复制 DSN，配置到各端 `.env` 文件的 `VITE_SENTRY_DSN=` 字段。
 
+**Web source map 流水线（`pnpm --filter @yuanchat/web build` 内置）：** Vite 开启 `sourcemap` 后，主包与 `vite-plugin-pwa` 单独构建的 `service-worker.js` 都会生成映射；旧的 `@sentry/vite-plugin` 在主构建 `writeBundle` 阶段上传，早于 PWA 在 `closeBundle` 生成 Worker 映射，导致 Worker map 漏传，且 `.map` 会被打进 `yuanchat-web-*.tar.gz`。现在 `apps/web/scripts/sourcemap-release.mjs` 在 `vite build` 全部结束后执行：
+
+1. 收集 `dist` 内全部映射（含 workbox 注入预缓存清单后已与发布 Worker 行列对齐的 `service-worker.js.map`，共 47 张）并暂存自包含诊断包；
+2. 配置 `SENTRY_AUTH_TOKEN` + `SENTRY_ORG` + `SENTRY_PROJECT_WEB` 时，经官方 `@sentry/cli` 上传（自建/本地替身可用 `SENTRY_URL` 指向兼容端点；上传失败会令构建失败，不再“假成功”）；
+3. 从 `dist` 删除全部 `.map` 并剥除 JS/CSS 末尾的 `sourceMappingURL` 引用，再做无残留断言。
+
+因此 `apps/web/dist` 与 Web release 归档只交付站点资源；Sentry 按 release（取 `apps/web/package.json` 版本，与 `__APP_VERSION__` 一致）收到的映射可把首页脚本与 Worker 的 push/notificationclick 代码精确对回 `apps/web/src`。留空 Sentry 设置时构建照常成功且不发起任何上传。回归用例在 `apps/web/scripts/sourcemap-release.test.mjs`（`pnpm --filter @yuanchat/web test`，node:test）与 `packages/shared/src/__tests__/webSourcemapRelease.test.ts`（随 `pnpm --filter @yuanchat/shared test` 运行）。本地用简单 multipart 接收替身验收时可设置 `YUANCHAT_SOURCEMAP_RECEIVER_URL`，并用 `YUANCHAT_BUILD_ID` 区分同版本的多次构建。
+
 ### 4. `.release-it.json` 配置
 
 已配置好（`requireBranch: "main"`），无需改动。首次运行会自动生成 `CHANGELOG.md`。

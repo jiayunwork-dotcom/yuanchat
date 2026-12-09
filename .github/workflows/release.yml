@@ -51,7 +51,11 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build web
         # 若部署环境需要指向自定义 API/WS，请在此处或通过 secrets 注入 VITE_* 变量
-        # Sentry source map upload 在 SENTRY_AUTH_TOKEN 存在时由 vite-plugin 自动完成
+        # 构建脚本在 vite build（含 PWA Service Worker 生成与清单注入）结束后执行
+        # apps/web/scripts/sourcemap-release.mjs：收集全部 source map（含
+        # service-worker.js.map）→ 经 @sentry/cli 上传（SENTRY_AUTH_TOKEN 存在时）
+        # → 从 dist 删除 .map 并剥除 sourceMappingURL 引用，再由下一步打包，
+        # 因此 yuanchat-web-*.tar.gz 不含任何映射文件或映射地址。
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           SENTRY_ORG: ${{ secrets.SENTRY_ORG }}

@@ -184,6 +184,11 @@ PATH 里遮住系统版本，用 `gst-inspect-1.0` 会得到「元件全部缺�
 | `pnpm --filter @yuanchat/web build:test` | 测试环境构建 → `apps/web/dist/`                                |
 | `pnpm --filter @yuanchat/web preview`    | 预览生产构建                                                   |
 | `pnpm --filter @yuanchat/web typecheck`  | TypeScript 类型检查                                            |
+| `pnpm --filter @yuanchat/web test`       | source map 流水线 node:test 回归用例                           |
+
+#### 生产构建与 source map 去向
+
+`build` 脚本为 `tsc -b && vite build && node scripts/sourcemap-release.mjs`。最后一步在 PWA Service Worker（含 Web Push 监听与注入的预缓存清单）生成完毕后：收集全部 `.map`（含 `service-worker.js.map`）→ 配置了 `SENTRY_AUTH_TOKEN/SENTRY_ORG/SENTRY_PROJECT_WEB`（可选 `SENTRY_URL` 指向自建/本地替身）时经 `@sentry/cli` 上传 → 从 `dist` 删除映射文件并剥除 JS/CSS 的 `sourceMappingURL` 引用。因此 `apps/web/dist` 与 `yuanchat-web-*.tar.gz` 中找不到任何单独映射或映射地址；未配置 Sentry 时只清理、不上传，构建照常成功。本地用接收替身验收可设 `YUANCHAT_SOURCEMAP_RECEIVER_URL`（multipart 协议）与 `YUANCHAT_BUILD_ID`。机制与验收要点见 `docs/RELEASE.md`「Sentry 错误监控」一节。
 
 ### Mock 接口 vs 真实后端
 
