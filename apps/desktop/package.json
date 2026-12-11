@@ -9,8 +9,8 @@
     "dev:mock": "vite",
     "dev:real": "VITE_ENABLE_MOCK=false vite",
     "dev:test": "vite --mode test",
-    "build": "tsc --noEmit && vite build",
-    "build:test": "tsc --noEmit && vite build --mode test",
+    "build": "tsc --noEmit && vite build && node scripts/sourcemap-release.mjs",
+    "build:test": "tsc --noEmit && vite build --mode test && node scripts/sourcemap-release.mjs --profile local",
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
@@ -41,6 +41,8 @@
     "react-router-dom": "^7.0.0"
   },
   "devDependencies": {
+    "@sentry/cli": "2.58.6",
+    "@sentry/react": "^10.67.0",
     "@sentry/vite-plugin": "^5.4.0",
     "@tauri-apps/cli": "^2.2.0",
     "@testing-library/react": "^16.3.2",

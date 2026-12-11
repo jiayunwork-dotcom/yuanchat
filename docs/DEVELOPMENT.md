@@ -256,17 +256,17 @@ Tauri 2 桌面端同时承担**桌面端**（Windows / macOS / Linux）和**移�
 
 ### 桌面端
 
-| 命令                                          | 说明                                                      |
-| --------------------------------------------- | --------------------------------------------------------- |
-| `pnpm --filter @yuanchat/desktop dev`         | 仅启动 Vite dev server（**Mock 模式**）                   |
-| `pnpm --filter @yuanchat/desktop dev:mock`    | 同 `dev`，显式 Mock 模式                                  |
-| `pnpm --filter @yuanchat/desktop dev:real`    | Vite dev server（**连接真实后端**）                       |
-| `pnpm --filter @yuanchat/desktop dev:test`    | Vite dev server（**test 环境**，连接测试服务器）          |
-| `pnpm --filter @yuanchat/desktop build`       | 生产构建（含 tsc 检查）                                   |
-| `pnpm --filter @yuanchat/desktop build:test`  | 测试环境构建                                              |
-| `pnpm --filter @yuanchat/desktop tauri:dev`   | 启动 Vite + Tauri 窗口（devUrl: `http://localhost:1420`） |
-| `pnpm --filter @yuanchat/desktop tauri:build` | 编译 Rust + 打包前端 → 生成安装包                         |
-| `pnpm --filter @yuanchat/desktop typecheck`   | TypeScript 类型检查                                       |
+| 命令                                          | 说明                                                        |
+| --------------------------------------------- | ----------------------------------------------------------- |
+| `pnpm --filter @yuanchat/desktop dev`         | 仅启动 Vite dev server（**Mock 模式**）                     |
+| `pnpm --filter @yuanchat/desktop dev:mock`    | 同 `dev`，显式 Mock 模式                                    |
+| `pnpm --filter @yuanchat/desktop dev:real`    | Vite dev server（**连接真实后端**）                         |
+| `pnpm --filter @yuanchat/desktop dev:test`    | Vite dev server（**test 环境**，连接测试服务器）            |
+| `pnpm --filter @yuanchat/desktop build`       | 正式构建（含 tsc 检查 + source map 诊断流水线，见下）       |
+| `pnpm --filter @yuanchat/desktop build:test`  | 测试环境构建（本地档案：保留映射、不上传、不接正式 Sentry） |
+| `pnpm --filter @yuanchat/desktop tauri:dev`   | 启动 Vite + Tauri 窗口（devUrl: `http://localhost:1420`）   |
+| `pnpm --filter @yuanchat/desktop tauri:build` | 编译 Rust + 打包前端 → 生成安装包                           |
+| `pnpm --filter @yuanchat/desktop typecheck`   | TypeScript 类型检查                                         |
 
 窗口配置：
 
@@ -287,6 +287,51 @@ Tauri 2 桌面端同时承担**桌面端**（Windows / macOS / Linux）和**移�
 | Linux   | `.deb`, `.rpm`, `.AppImage` |
 | macOS   | `.dmg`, `.app`              |
 | Windows | `.msi`, `.exe`              |
+
+#### 桌面端生产构建与 source map 去向
+
+`build` 脚本为 `tsc --noEmit && vite build && node scripts/sourcemap-release.mjs`。
+所有桌面构建都让 Vite 产出 source map，但 `apps/desktop/dist`（即
+`src-tauri/tauri.conf.json` 的 `frontendDist: ../dist`，Tauri 打包程序收到的目录）
+在**正式档案**下只保留公开资源：构建后流水线先把全部 `.map` 与配对 JS/CSS 暂存到
+`apps/desktop/node_modules/.cache/yuanchat-desktop-sourcemaps/<buildId>/`
+（首页入口 `assets/index-*.js.map` 与通话窗口分包 `assets/CallWindowPage-*.js.map`
+缺一即硬失败），按配置上传，然后删除 dist 内全部 `.map` 并剥除 JS/CSS 末尾的
+`sourceMappingURL`，最后做无残留断言。因此安装包里没有独立映射、脚本/样式也不带
+映射地址；映射的 `sourcesContent` 虽含 `@yuanchat/shared` 等未单独发布的工作区包
+源码，却只存在于上传的诊断包/暂存目录。
+
+- **上传开关不影响待打包文件**：vite.config 不再挂 `@sentry/vite-plugin`，
+  也不读 `SENTRY_AUTH_TOKEN` 决定是否产 map。同样源码与同一个 `VITE_SENTRY_DSN`
+  构建两次（一次无任何上传设置、一次配 `YUANCHAT_SOURCEMAP_RECEIVER_URL` 或
+  `SENTRY_AUTH_TOKEN/SENTRY_ORG/SENTRY_PROJECT_DESKTOP`），两次 dist 的路径与
+  SHA-256 字节完全相同；未配上传时接收端收不到构建附件。
+- **`TAURI_DEBUG` 真值表**：只有 `1/true/yes/on`（大小写/空白不敏感）算调试；
+  从未设置与显式 `TAURI_DEBUG=false` 等价（旧写法 `!!"false"` 会误开调试档案，
+  且 `envPrefix` 曾把 `TAURI_DEBUG` 注入 `import.meta.env` 造成哈希漂移，现已改为
+  `envPrefix: ["VITE_"]`）。`TAURI_DEBUG=true pnpm run build` 与
+  `pnpm run build:test` 走 **local 档案**：映射原样留在 dist，**不暂存、不上传、
+  不净化**，即使进程里仍保留正式的 `SENTRY_AUTH_TOKEN`、接收端地址与
+  `VITE_SENTRY_DSN`，也不发出构建映射或错误事件
+  （运行期 DSN 门禁见 `src/buildProfile.ts`，仅 `MODE=production` 且非调试档案才
+  接入 `VITE_SENTRY_DSN`；DSN 留空时 `initSentry` 静默跳过，首页照常打开）。
+  这两种本地构建仍可用 `pnpm --filter @yuanchat/desktop preview` 打开首页，在
+  DevTools 里用 dist 内本地映射把代码对回 `apps/desktop/src` 与
+  `packages` 下各工作区包的 `src` 目录。
+- **Tauri 资源地址回溯**：正式包在 Linux/macOS/iOS 的资源 Origin 是
+  `tauri://localhost/`，Windows WebView2 与 Android 是
+  `http://tauri.localhost/`（另有 https 变体）。`scripts/sourcemap-release.mjs`
+  导出的 `normalizeTauriAssetUrl` 与 `DiagnosticMapIndex` 同时识别这两种地址，
+  用上传的映射把堆栈行列精确对回仓内文件；回归用例在
+  `src/__tests__/desktopSourcemapRelease.test.ts`（16 项，含两种 Origin ×
+  首页入口/通话分包的真实仓内行列）与
+  `src/__tests__/sentryRuntimeLoopback.test.ts`（真实 `@sentry/react` 向本机
+  接收端发错误事件）。
+- **本地接收替身验收**：设 `YUANCHAT_SOURCEMAP_RECEIVER_URL` 后，流水线用与 Web
+  端相同的无依赖 multipart 协议（`manifest` 字段 + 可重复 `files` 字段，filename
+  为相对 dist 的 POSIX 路径）POST 诊断包；`YUANCHAT_BUILD_ID` 区分同版本多次构建。
+  真实 Sentry/自建兼容端走 `@sentry/cli`（`SENTRY_URL` 可指向兼容端点），上传失败
+  会令构建失败。
 
 ---
 

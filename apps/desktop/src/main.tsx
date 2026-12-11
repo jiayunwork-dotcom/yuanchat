@@ -15,6 +15,7 @@ import "@yuanchat/design-system/global.css";
 import { useThemeStore, initSentry, restoreSafeAreaTop } from "@yuanchat/shared";
 import { platform } from "@tauri-apps/plugin-os";
 import App from "./App";
+import { resolveRuntimeSentryDsn } from "./buildProfile";
 import { installVaultLifecycle } from "@yuanchat/shared/store/localStoreLifecycle";
 import { setLegacyNativeFiles } from "@yuanchat/shared/vault/legacySources";
 
@@ -25,9 +26,15 @@ useThemeStore.getState().applyTheme();
 // 这里在首帧前补回来，否则浮层会压住系统状态栏
 restoreSafeAreaTop();
 
-// Sentry 错误监控初始化（无 DSN 时静默跳过，适用于开发/未配置环境）
+// Sentry 错误监控初始化（无 DSN 时静默跳过，适用于开发/未配置环境）。
+// 只有正式构建（MODE=production 且非 TAURI_DEBUG）才接入 VITE_SENTRY_DSN；
+// TAURI_DEBUG=true 与 build:test 即使继承了正式 DSN 也不上报（见 buildProfile.ts）。
 initSentry({
-  dsn: import.meta.env.VITE_SENTRY_DSN,
+  dsn: resolveRuntimeSentryDsn({
+    mode: import.meta.env.MODE,
+    tauriDebug: __TAURI_DEBUG_BUILD__,
+    dsn: import.meta.env.VITE_SENTRY_DSN,
+  }),
   release: __APP_VERSION__,
   environment: import.meta.env.MODE,
 });

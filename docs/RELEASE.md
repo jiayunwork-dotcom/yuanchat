@@ -105,6 +105,16 @@ base64 -w0 release.keystore
 
 因此 `apps/web/dist` 与 Web release 归档只交付站点资源；Sentry 按 release（取 `apps/web/package.json` 版本，与 `__APP_VERSION__` 一致）收到的映射可把首页脚本与 Worker 的 push/notificationclick 代码精确对回 `apps/web/src`。留空 Sentry 设置时构建照常成功且不发起任何上传。回归用例在 `apps/web/scripts/sourcemap-release.test.mjs`（`pnpm --filter @yuanchat/web test`，node:test）与 `packages/shared/src/__tests__/webSourcemapRelease.test.ts`（随 `pnpm --filter @yuanchat/shared test` 运行）。本地用简单 multipart 接收替身验收时可设置 `YUANCHAT_SOURCEMAP_RECEIVER_URL`，并用 `YUANCHAT_BUILD_ID` 区分同版本的多次构建。
 
+**Desktop（Tauri）source map 流水线（`pnpm --filter @yuanchat/desktop build` 内置）：** 桌面端旧配置用 `@sentry/vite-plugin`，且 `sourcemap` 开关绑在 `SENTRY_AUTH_TOKEN` 上——配了上传才有 `.map`，而插件上传后映射与 `sourceMappingURL` 仍留在 `apps/desktop/dist`，Tauri 的 `frontendDist: ../dist` 会把它们打进安装包；映射 `sourcesContent` 还带着 `@yuanchat/shared`、`@yuanchat/ui`、`@yuanchat/design-system` 等不单独发布的工作区包源码。现在与 Web 同构，由 `apps/desktop/scripts/sourcemap-release.mjs` 在 `vite build` 后执行：所有正式构建一律产映射 → 暂存全部 73 张映射（首页入口 `assets/index-*.js.map` 与通话窗口分包 `assets/CallWindowPage-*.js.map` 缺一即硬失败）→ 按 `SENTRY_AUTH_TOKEN/SENTRY_ORG/SENTRY_PROJECT_DESKTOP`（可选 `SENTRY_URL`）经 `@sentry/cli` 上传，或经 `YUANCHAT_SOURCEMAP_RECEIVER_URL` 走同一套 multipart 协议 → 从 dist 删除 `.map` 并剥除 JS/CSS 的映射引用后断言无残留。
+
+关键验收不变量（均有回归用例锁定）：
+
+- **两次构建待打包文件字节一致**：上传配置不再参与 Vite 配置；同样源码与同一个 `VITE_SENTRY_DSN` 下，「不配上传」与「配齐且接收成功」两次 `pnpm run build` 的 dist 路径与 SHA-256 完全相同；不配上传时接收端收不到任何构建附件，配了运行期 DSN 的正式包仍由 `src/main.tsx` → `@yuanchat/shared` 的 `initSentry` 上报错误（DSN 留空则静默跳过、首页照常打开）。
+- **`TAURI_DEBUG=false` 与未设置等价**：布尔解析只认真值 `1/true/yes/on`，且 `envPrefix` 收窄为 `["VITE_"]`，避免 `TAURI_DEBUG:"false"` 进入产物 `import.meta.env` 造成哈希漂移。`TAURI_DEBUG=true pnpm run build` 与 `pnpm run build:test`（`--profile local`）即使进程残留正式上传/上报设置，也**不上传映射、不发错误事件**，但映射保留在 dist，可用 `pnpm --filter @yuanchat/desktop preview` + DevTools 按本地映射回溯。
+- **Tauri 两种资源 Origin 都能解析**：诊断索引 `DiagnosticMapIndex` / `normalizeTauriAssetUrl` 同时认 `tauri://localhost/`（Linux/macOS/iOS）与 `http://tauri.localhost/`（Windows WebView2、Android，含 https 变体），把首页入口与通话窗口分包堆栈的生成行列精确对回仓内 `apps/desktop/src`、`packages/*/src` 文件与行列。
+
+回归用例：`apps/desktop/src/__tests__/desktopSourcemapRelease.test.ts`（16 项：清理/字节不变量、档案真值表、两种 Tauri 地址 × 首页入口/通话分包对回真实仓内行列、multipart/CLI/local 档案）与 `apps/desktop/src/__tests__/sentryRuntimeLoopback.test.ts`（真实 `@sentry/react` 向本机 Sentry 兼容接收端发送带 release 的错误事件）；`pnpm --filter @yuanchat/desktop test` 全量 313 项通过，`pnpm test src/__tests__/otaSources.test.ts` 原有用例不受影响。CI 的 desktop 三平台作业已通过 tauri-action 的环境注入 `SENTRY_AUTH_TOKEN/SENTRY_ORG/SENTRY_PROJECT_DESKTOP`，`beforeBuildCommand: pnpm build` 会自动走新流水线。
+
 ### 4. `.release-it.json` 配置
 
 已配置好（`requireBranch: "main"`），无需改动。首次运行会自动生成 `CHANGELOG.md`。

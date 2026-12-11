@@ -175,6 +175,12 @@ importers:
         specifier: ^7.0.0
         version: 7.17.0(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
     devDependencies:
+      '@sentry/cli':
+        specifier: 2.58.6
+        version: 2.58.6
+      '@sentry/react':
+        specifier: ^10.67.0
+        version: 10.67.0(react@19.2.7)
       '@sentry/vite-plugin':
         specifier: ^5.4.0
         version: 5.4.0(rollup@4.61.1)

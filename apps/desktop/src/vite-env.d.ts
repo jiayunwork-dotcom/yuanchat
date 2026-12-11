@@ -14,3 +14,5 @@ interface ImportMeta {
 }
 
 declare const __APP_VERSION__: string;
+/** 构建期注入：TAURI_DEBUG/TAURI_ENV_DEBUG 为真值时为 true（本地调试档案） */
+declare const __TAURI_DEBUG_BUILD__: boolean;
